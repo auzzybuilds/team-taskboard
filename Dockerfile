@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim AS build
+FROM node:22-bookworm AS build
 
 WORKDIR /app
 
@@ -11,7 +11,7 @@ COPY server ./server
 COPY web ./web
 RUN npm run build
 
-FROM node:22-bookworm-slim AS runtime
+FROM node:22-bookworm AS runtime
 
 ENV NODE_ENV=production \
     PORT=3000 \
