@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api } from './api';
 import TaskCard from './TaskCard';
 import TaskComposer from './TaskComposer';
@@ -35,12 +35,23 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loadingBoards, setLoadingBoards] = useState(true);
   const [loadingTasks, setLoadingTasks] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMoreTasks, setHasMoreTasks] = useState(false);
+  const [nextTaskCursor, setNextTaskCursor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [newBoardName, setNewBoardName] = useState('');
   const [editingBoard, setEditingBoard] = useState(false);
   const [boardNameDraft, setBoardNameDraft] = useState('');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
+  const loadedBoardRef = useRef<string | null>(null);
+  const selectedBoardRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   function handleFailure(caught: unknown): void {
     if (isUnauthorized(caught)) {
@@ -86,25 +97,43 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
   }, []);
 
   useEffect(() => {
+    selectedBoardRef.current = selectedBoardId;
     if (!selectedBoardId) {
+      loadedBoardRef.current = null;
       setTasks([]);
+      setHasMoreTasks(false);
+      setNextTaskCursor(null);
       setLoadingTasks(false);
       return;
     }
     let active = true;
-    setLoadingTasks(true);
-    // Never show the previous board's tasks under a newly selected board.
-    setTasks([]);
+    const boardChanged = loadedBoardRef.current !== selectedBoardId;
+    loadedBoardRef.current = selectedBoardId;
+    if (boardChanged) {
+      setLoadingTasks(true);
+      // Never show the previous board's tasks under a newly selected board.
+      setTasks([]);
+    }
+    setHasMoreTasks(false);
+    setNextTaskCursor(null);
     api
-      .listTasks(selectedBoardId)
+      .listTasks(selectedBoardId, {
+        limit: 50,
+        q: debouncedSearch || undefined,
+        priority: priorityFilter === 'all' ? undefined : (priorityFilter as Task['priority']),
+      })
       .then((result) => {
         if (active) {
           setTasks(result.tasks);
+          setHasMoreTasks(Boolean(result.hasMore));
+          setNextTaskCursor(result.nextCursor ?? null);
         }
       })
       .catch((caught) => {
         if (active) {
           setTasks([]);
+          setHasMoreTasks(false);
+          setNextTaskCursor(null);
           if (isUnauthorized(caught)) {
             onSignedOut();
           } else {
@@ -113,14 +142,14 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
         }
       })
       .finally(() => {
-        if (active) {
+        if (active && boardChanged) {
           setLoadingTasks(false);
         }
       });
     return () => {
       active = false;
     };
-  }, [selectedBoardId]);
+  }, [selectedBoardId, debouncedSearch, priorityFilter]);
 
   const selectedBoard = boards.find((board) => board.id === selectedBoardId) ?? null;
 
@@ -233,6 +262,36 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
     } catch (caught) {
       handleFailure(caught);
       return false;
+    }
+  }
+
+  async function handleLoadMoreTasks() {
+    if (!selectedBoardId || !nextTaskCursor || loadingMore) {
+      return;
+    }
+    const boardId = selectedBoardId;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const result = await api.listTasks(boardId, {
+        limit: 50,
+        cursor: nextTaskCursor,
+        q: debouncedSearch || undefined,
+        priority: priorityFilter === 'all' ? undefined : (priorityFilter as Task['priority']),
+      });
+      if (selectedBoardRef.current !== boardId) {
+        return;
+      }
+      setTasks((current) => {
+        const seen = new Set(current.map((task) => task.id));
+        return [...current, ...result.tasks.filter((task) => !seen.has(task.id))];
+      });
+      setHasMoreTasks(Boolean(result.hasMore));
+      setNextTaskCursor(result.nextCursor ?? null);
+    } catch (caught) {
+      handleFailure(caught);
+    } finally {
+      setLoadingMore(false);
     }
   }
 
@@ -446,6 +505,7 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
               {loadingTasks ? (
                 <p className="muted">Loading tasks…</p>
               ) : (
+                <>
                 <div className="board-columns">
                   {STATUS_COLUMNS.map((column) => {
                     const columnTasks = visibleTasks.filter((task) => task.status === column.id);
@@ -477,6 +537,19 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
                     );
                   })}
                 </div>
+                {hasMoreTasks && (
+                  <div className="load-more">
+                    <button
+                      className="button button-ghost button-small"
+                      type="button"
+                      onClick={() => void handleLoadMoreTasks()}
+                      disabled={loadingMore}
+                    >
+                      {loadingMore ? 'Loading more…' : 'Load more tasks'}
+                    </button>
+                  </div>
+                )}
+                </>
               )}
             </>
           )}
