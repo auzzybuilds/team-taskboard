@@ -54,10 +54,14 @@ const task: Task = {
   updatedAt: '2026-12-17T00:00:00.000Z',
 };
 
+function taskPage(tasks: Task[], hasMore = false, nextCursor: string | null = null) {
+  return { tasks, hasMore, nextCursor };
+}
+
 function mockSignedIn(tasks: Task[] = []) {
   mockedApi.me.mockResolvedValue({ user });
   mockedApi.listBoards.mockResolvedValue({ boards: [board] });
-  mockedApi.listTasks.mockResolvedValue({ tasks });
+  mockedApi.listTasks.mockResolvedValue(taskPage(tasks));
   mockedApi.logout.mockResolvedValue(undefined);
 }
 
@@ -80,7 +84,7 @@ describe('TaskDeck app', () => {
 
     mockedApi.register.mockResolvedValue({ user });
     mockedApi.listBoards.mockResolvedValue({ boards: [board] });
-    mockedApi.listTasks.mockResolvedValue({ tasks: [] });
+    mockedApi.listTasks.mockResolvedValue(taskPage([]));
     await browser.click(screen.getByRole('button', { name: 'Create account' }));
 
     await waitFor(() => {
@@ -237,7 +241,7 @@ describe('TaskDeck app', () => {
     mockedApi.listBoards.mockResolvedValue({ boards: [board, secondBoard] });
     mockedApi.listTasks.mockImplementation((boardId: string) =>
       boardId === 'board-1'
-        ? Promise.resolve({ tasks: [task] })
+        ? Promise.resolve(taskPage([task]))
         : Promise.reject(new Error('Could not load tasks.')),
     );
     render(<App />);
@@ -248,6 +252,32 @@ describe('TaskDeck app', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Could not load tasks.');
     expect(screen.queryByText('Write launch notes')).toBeNull();
+  });
+
+  it('loads the next page of tasks and appends it to the board', async () => {
+    const browser = userEvent.setup();
+    const secondTask: Task = { ...task, id: 'task-2', title: 'Buy coffee', status: 'doing' };
+    mockedApi.me.mockResolvedValue({ user });
+    mockedApi.listBoards.mockResolvedValue({ boards: [board] });
+    mockedApi.listTasks
+      .mockResolvedValueOnce(taskPage([task], true, 'cursor-page-2'))
+      .mockResolvedValueOnce(taskPage([secondTask], false, null));
+    render(<App />);
+
+    expect(await screen.findByText('Write launch notes')).toBeTruthy();
+    const loadMore = screen.getByRole('button', { name: 'Load more tasks' });
+    await browser.click(loadMore);
+
+    await waitFor(() => {
+      expect(mockedApi.listTasks).toHaveBeenLastCalledWith('board-1', {
+        limit: 50,
+        cursor: 'cursor-page-2',
+        q: undefined,
+        priority: undefined,
+      });
+    });
+    expect(await screen.findByText('Buy coffee')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load more tasks' })).toBeNull();
   });
 
   it('returns to sign-in when a board refresh gets a 401', async () => {
