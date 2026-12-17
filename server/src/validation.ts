@@ -84,9 +84,15 @@ const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value);
 
 export const taskQuerySchema = z.strictObject({
   status: z.preprocess(emptyToUndefined, statusSchema.optional()),
+  priority: z.preprocess(emptyToUndefined, prioritySchema.optional()),
   q: z.preprocess(
     emptyToUndefined,
     z.string().trim().max(100, 'Search text must be at most 100 characters.').optional(),
+  ),
+  limit: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(100).optional()),
+  cursor: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(1).max(300, 'Cursor must be at most 300 characters.').optional(),
   ),
 });
 

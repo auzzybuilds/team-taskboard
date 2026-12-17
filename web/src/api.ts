@@ -5,6 +5,8 @@ import type {
   RegisterInput,
   Task,
   TaskInput,
+  TaskListQuery,
+  TaskPage,
   User,
 } from './types';
 
@@ -89,8 +91,16 @@ export const api = {
     }),
   deleteBoard: (boardId: string) =>
     request<void>(`/api/boards/${boardId}`, { method: 'DELETE' }),
-  listTasks: (boardId: string) =>
-    request<{ tasks: Task[] }>(`/api/boards/${boardId}/tasks`),
+  listTasks: (boardId: string, query: TaskListQuery = {}) => {
+    const params = new URLSearchParams();
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+    if (query.cursor) params.set('cursor', query.cursor);
+    if (query.status) params.set('status', query.status);
+    if (query.priority) params.set('priority', query.priority);
+    if (query.q) params.set('q', query.q);
+    const suffix = params.toString();
+    return request<TaskPage>(`/api/boards/${boardId}/tasks${suffix ? `?${suffix}` : ''}`);
+  },
   createTask: (boardId: string, input: TaskInput) =>
     request<Task>(`/api/boards/${boardId}/tasks`, {
       method: 'POST',

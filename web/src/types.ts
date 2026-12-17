@@ -31,6 +31,20 @@ export interface Task {
   updatedAt: string;
 }
 
+export interface TaskPage {
+  tasks: Task[];
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+export interface TaskListQuery {
+  limit?: number;
+  cursor?: string;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  q?: string;
+}
+
 export interface BoardInput {
   name?: string;
   description?: string;
