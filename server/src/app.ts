@@ -114,6 +114,32 @@ function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, '\\$&');
 }
 
+function encodeTaskCursor(row: TaskRow): string {
+  return Buffer.from(JSON.stringify([row.created_at, row.id]), 'utf8').toString('base64url');
+}
+
+function decodeTaskCursor(value: string): { createdAt: string; id: string } {
+  try {
+    const decoded = Buffer.from(value, 'base64url').toString('utf8');
+    const parsed = JSON.parse(decoded) as unknown;
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 2 &&
+      typeof parsed[0] === 'string' &&
+      typeof parsed[1] === 'string' &&
+      parsed[0].length > 0 &&
+      parsed[0].length <= 64 &&
+      parsed[1].length > 0 &&
+      parsed[1].length <= 128
+    ) {
+      return { createdAt: parsed[0], id: parsed[1] };
+    }
+  } catch {
+    // Fall through to the error below.
+  }
+  throw new ApiError(400, 'invalid_cursor', 'Cursor is not valid.');
+}
+
 function normalizeOrigin(value: string): string | null {
   try {
     return new URL(value).origin;
@@ -370,14 +396,32 @@ export function createApp(options: AppOptions): CreatedApp {
       sql += ' AND status = ?';
       params.push(query.status);
     }
+    if (query.priority !== undefined) {
+      sql += ' AND priority = ?';
+      params.push(query.priority);
+    }
     if (query.q) {
       const like = `%${escapeLike(query.q)}%`;
       sql += " AND (title LIKE ? ESCAPE '\\' OR notes LIKE ? ESCAPE '\\' OR assignee LIKE ? ESCAPE '\\')";
       params.push(like, like, like);
     }
-    sql += ' ORDER BY created_at DESC, id DESC';
+    if (query.cursor) {
+      const cursor = decodeTaskCursor(query.cursor);
+      sql += ' AND (created_at < ? OR (created_at = ? AND id < ?))';
+      params.push(cursor.createdAt, cursor.createdAt, cursor.id);
+    }
+    const limit = query.limit ?? 50;
+    sql += ' ORDER BY created_at DESC, id DESC LIMIT ?';
+    params.push(limit + 1);
     const rows = db.prepare(sql).all(...params) as TaskRow[];
-    res.json({ tasks: rows.map(mapTask) });
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    const last = page[page.length - 1];
+    res.json({
+      tasks: page.map(mapTask),
+      hasMore,
+      nextCursor: hasMore && last ? encodeTaskCursor(last) : null,
+    });
   });
 
   boardsRouter.post('/:boardId/tasks', (req, res) => {
