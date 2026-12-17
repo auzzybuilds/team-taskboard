@@ -1,0 +1,20 @@
+{
+  "name": "team-taskboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TaskDeck: a small full-stack task board with cookie auth and SQLite.",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "build": "npm run build -w server && npm run build -w web",
+    "test": "npm run test -w server && npm run test -w web",
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "start": "node server/dist/index.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

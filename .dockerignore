@@ -1,0 +1,13 @@
+.git
+.github
+node_modules
+server/node_modules
+web/node_modules
+server/dist
+web/dist
+server/tests
+data
+*.db
+*.db-wal
+*.db-shm
+README.md
