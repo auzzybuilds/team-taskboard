@@ -21,6 +21,7 @@ export default function TaskCard({ task, onUpdate, onDelete }: TaskCardProps) {
   const [assignee, setAssignee] = useState(task.assignee);
   const [dueDate, setDueDate] = useState(task.dueDate ?? '');
   const [busy, setBusy] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   function startEditing() {
     setTitle(task.title);
@@ -60,6 +61,7 @@ export default function TaskCard({ task, onUpdate, onDelete }: TaskCardProps) {
     setBusy(true);
     await onDelete(task.id);
     setBusy(false);
+    setConfirmingDelete(false);
   }
 
   return (
@@ -170,22 +172,45 @@ export default function TaskCard({ task, onUpdate, onDelete }: TaskCardProps) {
               </select>
             </label>
             <div className="task-buttons">
-              <button
-                className="link-button"
-                type="button"
-                onClick={startEditing}
-                disabled={busy}
-              >
-                Edit
-              </button>
-              <button
-                className="link-button danger"
-                type="button"
-                onClick={() => void handleDelete()}
-                disabled={busy}
-              >
-                Delete
-              </button>
+              {confirmingDelete ? (
+                <>
+                  <button
+                    className="link-button danger"
+                    type="button"
+                    onClick={() => void handleDelete()}
+                    disabled={busy}
+                  >
+                    Confirm delete
+                  </button>
+                  <button
+                    className="link-button"
+                    type="button"
+                    onClick={() => setConfirmingDelete(false)}
+                    disabled={busy}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    className="link-button"
+                    type="button"
+                    onClick={startEditing}
+                    disabled={busy}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    className="link-button danger"
+                    type="button"
+                    onClick={() => setConfirmingDelete(true)}
+                    disabled={busy}
+                  >
+                    Delete
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </>
