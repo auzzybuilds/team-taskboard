@@ -107,7 +107,7 @@ describe('health, errors and HTTP hardening', () => {
     expect(board.status).toBe(201);
     const tasks = await agent.get(`/api/boards/${board.body.id}/tasks?status=&q=`);
     expect(tasks.status).toBe(200);
-    expect(tasks.body).toEqual({ tasks: [] });
+    expect(tasks.body).toEqual({ tasks: [], hasMore: false, nextCursor: null });
   });
 
   it('bounds the auth rate limiter map under many distinct keys', () => {

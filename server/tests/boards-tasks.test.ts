@@ -224,6 +224,74 @@ describe('tasks', () => {
     expectError(badQueryExtra, 422, 'validation_error');
   });
 
+  it('paginates task lists with a stable cursor and combines filters', async () => {
+    const { agent } = setup();
+    await registerUser(agent);
+    const boardId = await getStarterBoard(agent);
+
+    const createdIds: string[] = [];
+    for (let index = 0; index < 5; index++) {
+      const response = await agent.post(`/api/boards/${boardId}/tasks`).send({
+        title: `Task ${index}`,
+        priority: index % 2 === 0 ? 'high' : 'low',
+      });
+      expect(response.status).toBe(201);
+      createdIds.push(response.body.id as string);
+    }
+
+    const first = await agent.get(`/api/boards/${boardId}/tasks?limit=2`);
+    expect(first.status).toBe(200);
+    expect(first.body.tasks).toHaveLength(2);
+    expect(first.body.hasMore).toBe(true);
+    expect(first.body.nextCursor).toBeTypeOf('string');
+
+    const seen = [...first.body.tasks.map((task: { id: string }) => task.id)];
+    let cursor: string | null = first.body.nextCursor;
+    let pages = 1;
+    while (cursor) {
+      const next = await agent.get(
+        `/api/boards/${boardId}/tasks?limit=2&cursor=${encodeURIComponent(cursor)}`,
+      );
+      expect(next.status).toBe(200);
+      pages++;
+      seen.push(...next.body.tasks.map((task: { id: string }) => task.id));
+      expect(next.body.hasMore).toBe(next.body.nextCursor !== null);
+      cursor = next.body.nextCursor;
+    }
+    expect(pages).toBe(3);
+    expect(seen).toHaveLength(5);
+    expect(new Set(seen).size).toBe(5);
+    expect(seen).toEqual([...createdIds].reverse());
+
+    const high = await agent.get(`/api/boards/${boardId}/tasks?priority=high&limit=1`);
+    expect(high.status).toBe(200);
+    expect(high.body.tasks).toHaveLength(1);
+    expect(high.body.tasks[0].priority).toBe('high');
+    expect(high.body.hasMore).toBe(true);
+    const highNext = await agent.get(
+      `/api/boards/${boardId}/tasks?priority=high&limit=1&cursor=${encodeURIComponent(high.body.nextCursor)}`,
+    );
+    expect(highNext.status).toBe(200);
+    expect(highNext.body.tasks).toHaveLength(1);
+    expect(highNext.body.tasks[0].priority).toBe('high');
+    expect(highNext.body.tasks[0].id).not.toBe(high.body.tasks[0].id);
+    expect(high.body.tasks[0].id).not.toBe(highNext.body.tasks[0].id);
+
+    const search = await agent.get(`/api/boards/${boardId}/tasks?q=Task+3`);
+    expect(search.body.tasks.map((task: { title: string }) => task.title)).toEqual(['Task 3']);
+    expect(search.body.hasMore).toBe(false);
+    expect(search.body.nextCursor).toBeNull();
+
+    for (const query of ['limit=0', 'limit=101', 'limit=abc', 'priority=urgent']) {
+      const response = await agent.get(`/api/boards/${boardId}/tasks?${query}`);
+      expectError(response, 422, 'validation_error');
+    }
+    for (const cursor of ['not-base64-json', 'e30', 'W10', 'WyJhIl0']) {
+      const response = await agent.get(`/api/boards/${boardId}/tasks?cursor=${cursor}`);
+      expectError(response, 400, 'invalid_cursor');
+    }
+  });
+
   it('keeps boards and tasks private to their owner', async () => {
     const { app, agent } = setup();
     await registerUser(agent);
