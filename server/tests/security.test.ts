@@ -28,9 +28,19 @@ describe('health, errors and HTTP hardening', () => {
     expect(response.headers['x-content-type-options']).toBe('nosniff');
     expect(response.headers['x-frame-options']).toBe('DENY');
     expect(response.headers['referrer-policy']).toBe('no-referrer');
+    expect(response.headers['permissions-policy']).toBe('camera=(), geolocation=(), microphone=()');
+    expect(response.headers['strict-transport-security']).toBeUndefined();
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.headers['content-security-policy']).toContain("default-src 'self'");
     expect(response.headers['x-powered-by']).toBeUndefined();
+  });
+
+  it('sends HSTS only when cookieSecure is enabled', async () => {
+    const secure = setup({ cookieSecure: true });
+    const response = await secure.agent.get('/api/health');
+    expect(response.headers['strict-transport-security']).toBe(
+      'max-age=31536000; includeSubDomains',
+    );
   });
 
   it('uses the JSON error envelope for unknown routes', async () => {

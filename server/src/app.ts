@@ -44,6 +44,7 @@ export interface AppOptions {
   logRequests?: boolean;
   cookieSecure?: boolean;
   allowedOrigins?: string[];
+  trustProxy?: boolean;
 }
 
 export interface CreatedApp {
@@ -125,6 +126,11 @@ export function createApp(options: AppOptions): CreatedApp {
   const db = openDatabase(options.dbPath);
   const app = express();
   app.disable('x-powered-by');
+  if (options.trustProxy) {
+    // Trust exactly one reverse-proxy hop. req.ip then uses the rightmost
+    // X-Forwarded-For address and req.protocol uses X-Forwarded-Proto.
+    app.set('trust proxy', 1);
+  }
 
   const logRequests = options.logRequests !== false;
   const cookieSecure = options.cookieSecure === true;
@@ -145,6 +151,10 @@ export function createApp(options: AppOptions): CreatedApp {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), microphone=()');
+    if (cookieSecure) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     res.setHeader(
       'Content-Security-Policy',
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",

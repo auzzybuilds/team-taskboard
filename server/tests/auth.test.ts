@@ -188,6 +188,52 @@ describe('auth', () => {
     expect(Number(blocked.headers['retry-after'])).toBeGreaterThanOrEqual(1);
   });
 
+  it('ignores X-Forwarded-For by default and uses the rightmost hop when trustProxy is enabled', async () => {
+    const defaultSetup = setup({ authRateLimit: { max: 1, windowMs: 60_000 } });
+    const spoofed = await makeAgent(defaultSetup.app)
+      .post('/api/auth/register')
+      .set('X-Forwarded-For', '198.51.100.1')
+      .send({ ...DEFAULT_USER, email: 'first@example.com' });
+    expect(spoofed.status).toBe(201);
+    const blocked = await makeAgent(defaultSetup.app)
+      .post('/api/auth/register')
+      .set('X-Forwarded-For', '198.51.100.2')
+      .send({ ...DEFAULT_USER, email: 'second@example.com' });
+    expect(blocked.status).toBe(429);
+
+    dbToClose?.close();
+    const proxied = setup({
+      authRateLimit: { max: 1, windowMs: 60_000 },
+      trustProxy: true,
+    });
+    const first = await makeAgent(proxied.app)
+      .post('/api/auth/register')
+      .set('X-Forwarded-For', '198.51.100.99, 203.0.113.10')
+      .send({ ...DEFAULT_USER, email: 'proxy1@example.com' });
+    expect(first.status).toBe(201);
+    const sameClientSpoof = await makeAgent(proxied.app)
+      .post('/api/auth/register')
+      .set('X-Forwarded-For', '198.51.100.100, 203.0.113.10')
+      .send({ ...DEFAULT_USER, email: 'proxy2@example.com' });
+    expect(sameClientSpoof.status).toBe(429);
+    const otherClient = await makeAgent(proxied.app)
+      .post('/api/auth/register')
+      .set('X-Forwarded-For', '203.0.113.11')
+      .send({ ...DEFAULT_USER, email: 'proxy3@example.com' });
+    expect(otherClient.status).toBe(201);
+  });
+
+  it('matches the HTTPS origin behind one trusted proxy', async () => {
+    const { agent } = setup({ cookieSecure: true, trustProxy: true });
+    const response = await agent
+      .post('/api/auth/register')
+      .set('Host', 'taskdeck.test')
+      .set('X-Forwarded-Proto', 'https')
+      .set('Origin', 'https://taskdeck.test')
+      .send({ ...DEFAULT_USER, email: 'proxied-origin@example.com' });
+    expect(response.status).toBe(201);
+  });
+
   it('blocks cross-origin writes unless the origin is allowed', async () => {
     const { agent } = setup();
     const blocked = await agent

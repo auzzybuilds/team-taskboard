@@ -14,6 +14,7 @@ const { app, db } = createApp({
   dbPath,
   webDist,
   cookieSecure: process.env.COOKIE_SECURE === 'true',
+  trustProxy: process.env.TRUST_PROXY === 'true',
   allowedOrigins,
   logRequests: process.env.LOG_REQUESTS !== 'false',
   authRateLimit: {
