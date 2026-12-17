@@ -34,3 +34,34 @@ jobs:
         run: docker compose config --quiet
       - name: Build image
         run: docker build -t team-taskboard:ci .
+      - name: Run container and smoke test
+        run: |
+          set -euo pipefail
+          docker run -d --name taskdeck-smoke -p 3000:3000 -e COOKIE_SECURE=false team-taskboard:ci
+          ready=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "Container did not become ready"
+            docker logs taskdeck-smoke
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:3000/api/health | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:3000/ | grep -q 'TaskDeck'
+          curl -fsS -c cookies.txt -X POST http://127.0.0.1:3000/api/auth/register \
+            -H 'Content-Type: application/json' \
+            -d '{"name":"CI Smoke","email":"ci-smoke@example.com","password":"correct-horse-battery"}' \
+            | grep -q 'CI Smoke'
+          curl -fsS -b cookies.txt http://127.0.0.1:3000/api/boards | grep -q 'My tasks'
+          echo "Container smoke test passed: health, HTML shell, register cookie, starter board"
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs taskdeck-smoke || true
+      - name: Stop container
+        if: always()
+        run: docker rm -f taskdeck-smoke || true
