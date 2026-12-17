@@ -179,6 +179,8 @@ describe('TaskDeck app', () => {
     });
     const updatedCard = await screen.findByRole('article', { name: 'Publish launch notes' });
     await browser.click(within(updatedCard).getByRole('button', { name: 'Delete' }));
+    expect(mockedApi.deleteTask).not.toHaveBeenCalled();
+    await browser.click(within(updatedCard).getByRole('button', { name: 'Confirm delete' }));
 
     await waitFor(() => {
       expect(mockedApi.deleteTask).toHaveBeenCalledWith('task-1');
@@ -278,6 +280,26 @@ describe('TaskDeck app', () => {
     });
     expect(await screen.findByText('Buy coffee')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Load more tasks' })).toBeNull();
+  });
+
+  it('asks for confirmation before deleting a board', async () => {
+    const browser = userEvent.setup();
+    mockSignedIn([]);
+    mockedApi.deleteBoard.mockResolvedValue(undefined);
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'My tasks' })).toBeTruthy();
+    await browser.click(screen.getByRole('button', { name: 'Delete board' }));
+    expect(mockedApi.deleteBoard).not.toHaveBeenCalled();
+    await browser.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Delete board' })).toBeTruthy();
+
+    await browser.click(screen.getByRole('button', { name: 'Delete board' }));
+    await browser.click(screen.getByRole('button', { name: 'Confirm delete board' }));
+    await waitFor(() => {
+      expect(mockedApi.deleteBoard).toHaveBeenCalledWith('board-1');
+    });
+    expect(await screen.findByRole('heading', { name: 'Create your first board' })).toBeTruthy();
   });
 
   it('returns to sign-in when a board refresh gets a 401', async () => {

@@ -41,12 +41,15 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
   const [error, setError] = useState<string | null>(null);
   const [newBoardName, setNewBoardName] = useState('');
   const [editingBoard, setEditingBoard] = useState(false);
+  const [confirmingBoardDelete, setConfirmingBoardDelete] = useState(false);
+  const [boardBusy, setBoardBusy] = useState(false);
   const [boardNameDraft, setBoardNameDraft] = useState('');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
   const loadedBoardRef = useRef<string | null>(null);
   const selectedBoardRef = useRef<string | null>(null);
+  const boardRefreshSeq = useRef(0);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
@@ -111,6 +114,8 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
     loadedBoardRef.current = selectedBoardId;
     if (boardChanged) {
       setLoadingTasks(true);
+      setError(null);
+      setConfirmingBoardDelete(false);
       // Never show the previous board's tasks under a newly selected board.
       setTasks([]);
     }
@@ -154,10 +159,20 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
   const selectedBoard = boards.find((board) => board.id === selectedBoardId) ?? null;
 
   function refreshBoards() {
+    const sequence = ++boardRefreshSeq.current;
     api
       .listBoards()
-      .then((result) => setBoards(result.boards))
-      .catch((caught) => handleFailure(caught));
+      .then((result) => {
+        // Ignore an older refresh that resolves after a newer one.
+        if (sequence === boardRefreshSeq.current) {
+          setBoards(result.boards);
+        }
+      })
+      .catch((caught) => {
+        if (sequence === boardRefreshSeq.current) {
+          handleFailure(caught);
+        }
+      });
   }
 
   async function handleLogout() {
@@ -172,11 +187,15 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
 
   async function handleCreateBoard(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (boardBusy) {
+      return;
+    }
     const name = newBoardName.trim();
     if (!name) {
       setError('Enter a board name.');
       return;
     }
+    setBoardBusy(true);
     setError(null);
     try {
       const board = await api.createBoard({ name });
@@ -186,6 +205,8 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
       setSelectedBoardId(board.id);
     } catch (caught) {
       handleFailure(caught);
+    } finally {
+      setBoardBusy(false);
     }
   }
 
@@ -195,11 +216,12 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
     }
     setBoardNameDraft(selectedBoard.name);
     setEditingBoard(true);
+    setConfirmingBoardDelete(false);
   }
 
   async function handleRenameBoard(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedBoard) {
+    if (!selectedBoard || boardBusy) {
       return;
     }
     const name = boardNameDraft.trim();
@@ -207,6 +229,7 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
       setError('Enter a board name.');
       return;
     }
+    setBoardBusy(true);
     setError(null);
     try {
       const updated = await api.updateBoard(selectedBoard.id, {
@@ -217,22 +240,29 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
       setEditingBoard(false);
     } catch (caught) {
       handleFailure(caught);
+    } finally {
+      setBoardBusy(false);
     }
   }
 
   async function handleDeleteBoard() {
-    if (!selectedBoard) {
+    if (!selectedBoard || boardBusy) {
       return;
     }
+    setBoardBusy(true);
     setError(null);
     try {
       await api.deleteBoard(selectedBoard.id);
+      boardRefreshSeq.current += 1;
       const remaining = boards.filter((board) => board.id !== selectedBoard.id);
       setBoards(remaining);
       setEditingBoard(false);
+      setConfirmingBoardDelete(false);
       setSelectedBoardId(remaining[0]?.id ?? null);
     } catch (caught) {
       handleFailure(caught);
+    } finally {
+      setBoardBusy(false);
     }
   }
 
@@ -366,7 +396,7 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
                 required
               />
             </label>
-            <button className="button button-primary button-small" type="submit">
+            <button className="button button-primary button-small" type="submit" disabled={boardBusy}>
               Create board
             </button>
           </form>
@@ -427,13 +457,14 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
                         />
                       </label>
                       <div className="inline-actions">
-                        <button className="button button-primary button-small" type="submit">
+                        <button className="button button-primary button-small" type="submit" disabled={boardBusy}>
                           Save board
                         </button>
                         <button
                           className="button button-ghost button-small"
                           type="button"
                           onClick={() => setEditingBoard(false)}
+                          disabled={boardBusy}
                         >
                           Cancel
                         </button>
@@ -450,20 +481,45 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
                 </div>
                 {!editingBoard && (
                   <div className="board-actions">
-                    <button
-                      className="button button-ghost button-small"
-                      type="button"
-                      onClick={startRenameBoard}
-                    >
-                      Rename board
-                    </button>
-                    <button
-                      className="button button-danger button-small"
-                      type="button"
-                      onClick={() => void handleDeleteBoard()}
-                    >
-                      Delete board
-                    </button>
+                    {confirmingBoardDelete ? (
+                      <>
+                        <button
+                          className="button button-danger button-small"
+                          type="button"
+                          onClick={() => void handleDeleteBoard()}
+                          disabled={boardBusy}
+                        >
+                          Confirm delete board
+                        </button>
+                        <button
+                          className="button button-ghost button-small"
+                          type="button"
+                          onClick={() => setConfirmingBoardDelete(false)}
+                          disabled={boardBusy}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          className="button button-ghost button-small"
+                          type="button"
+                          onClick={startRenameBoard}
+                          disabled={boardBusy}
+                        >
+                          Rename board
+                        </button>
+                        <button
+                          className="button button-danger button-small"
+                          type="button"
+                          onClick={() => setConfirmingBoardDelete(true)}
+                          disabled={boardBusy}
+                        >
+                          Delete board
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -503,7 +559,9 @@ export default function BoardWorkspace({ user, onSignedOut }: BoardWorkspaceProp
               </div>
 
               {loadingTasks ? (
-                <p className="muted">Loading tasks…</p>
+                <p className="muted" role="status">
+                  Loading tasks…
+                </p>
               ) : (
                 <>
                 <div className="board-columns">
