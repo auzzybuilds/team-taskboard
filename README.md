@@ -1,6 +1,6 @@
 # TaskDeck — full-stack task board
 
-[![CI](https://github.com/auzzybuilds/team-taskboard/actions/workflows/ci.yml/badge.svg)](https://github.com/auzzybuilds/team-taskboard/actions/workflows/ci.yml)
+[![CI](https://github.com/verkstaddev/team-taskboard/actions/workflows/ci.yml/badge.svg)](https://github.com/verkstaddev/team-taskboard/actions/workflows/ci.yml)
 
 TaskDeck is a small full-stack task board. Each user gets a private workspace with boards and tasks. Tasks have a status (Todo, Doing, Done), a priority, an assignee name, optional notes and a due date. The app has a React front end, an Express JSON API, cookie-based sessions and a SQLite database.
 
